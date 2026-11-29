@@ -12,6 +12,9 @@
 .env
 .env.backup
 .env.production
+# Any other environment file (e.g. .env.neon for a test database) holds secrets too
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 Homestead.json

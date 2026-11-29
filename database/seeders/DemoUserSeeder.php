@@ -14,6 +14,13 @@ class DemoUserSeeder extends Seeder
 {
     public function run(): void
     {
+        // A known password must never exist on the live site
+        if (app()->isProduction()) {
+            $this->command?->warn('Skipped the demo user: this is production.');
+
+            return;
+        }
+
         $user = User::firstOrCreate(
             ['email' => 'rahul.mehta@example.com'],
             [

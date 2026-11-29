@@ -1,8 +1,10 @@
-# Navesta API — production image: Laravel Octane on FrankenPHP (PHP 8.3).
+# Navesta API — production image: Laravel Octane on FrankenPHP (PHP 8.4).
 # Octane keeps the app booted between requests (several times the throughput
 # of a classic PHP server). The same image runs the web API, the queue
 # workers and the scheduler; docker-compose.yml picks the role with `command`.
-FROM dunglas/frankenphp:1-php8.3
+# PHP 8.4 to match composer.json's platform (8.4.6): the locked Symfony 8.1
+# packages need >= 8.4.1, so an 8.3 image fails at `composer install`.
+FROM dunglas/frankenphp:1-php8.4
 
 # PHP extensions + PostgreSQL 17 client tools (pg_dump / psql, used by backups)
 RUN set -eux; \
@@ -46,7 +48,9 @@ RUN chmod +x /usr/local/bin/navesta-entrypoint
 USER navesta
 ENV OCTANE_SERVER=frankenphp
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS http://localhost:8000/health > /dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS "http://localhost:${PORT:-8000}/health" > /dev/null || exit 1
 
 ENTRYPOINT ["navesta-entrypoint"]
-CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8000", "--workers=auto", "--max-requests=1000"]
+# PORT: hosts like Render set it (default 8000). OCTANE_WORKERS: "auto" = 2 per CPU;
+# set 2 on small instances (e.g. 512 MB) so the workers fit in memory.
+CMD ["sh", "-c", "exec php artisan octane:frankenphp --host=0.0.0.0 --port=${PORT:-8000} --workers=${OCTANE_WORKERS:-auto} --max-requests=1000"]

@@ -15,6 +15,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class UsersTable
 {
@@ -24,8 +25,11 @@ class UsersTable
             ->defaultSort('created_at', 'desc')
             ->modifyQueryUsing(fn ($query) => $query->withCount(['creditCards', 'loans', 'btApplications'])->with('latestJourneyEvent'))
             ->columns([
-                TextColumn::make('name')->searchable()->sortable(),
-                TextColumn::make('email')->searchable()->copyable(),
+                // Email under the name keeps the table narrow; search covers both
+                TextColumn::make('name')
+                    ->description(fn (User $record) => $record->email)
+                    ->searchable(['name', 'email'])
+                    ->sortable(),
                 TextColumn::make('phone')->placeholder('—'),
                 TextColumn::make('role')->badge(),
                 IconColumn::make('is_verified')->label('Verified')->boolean(),
@@ -36,11 +40,22 @@ class UsersTable
                     ->description(fn (User $record) => $record->latestJourneyEvent
                         ? JourneyCatalog::journeyLabel($record->latestJourneyEvent->journey).' · '.$record->latestJourneyEvent->created_at->diffForHumans()
                         : null)
+                    ->placeholder('—')
+                    ->wrap()
+                    ->width('14rem'), // two tidy lines instead of being squeezed
+                // Cards and loans on file, balance-transfer applications under them
+                TextColumn::make('debts')
+                    ->label('Debts on file')
+                    ->state(fn (User $record) => implode(' · ', array_filter([
+                        $record->credit_cards_count ? $record->credit_cards_count.' '.Str::plural('card', $record->credit_cards_count) : null,
+                        $record->loans_count ? $record->loans_count.' '.Str::plural('loan', $record->loans_count) : null,
+                    ])) ?: null)
+                    ->description(fn (User $record) => $record->bt_applications_count
+                        ? $record->bt_applications_count.' BT '.Str::plural('application', $record->bt_applications_count)
+                        : null)
                     ->placeholder('—'),
-                TextColumn::make('credit_cards_count')->label('Cards')->sortable(),
-                TextColumn::make('loans_count')->label('Loans')->sortable(),
-                TextColumn::make('bt_applications_count')->label('BT apps')->sortable(),
-                TextColumn::make('created_at')->label('Joined')->dateTime()->sortable(),
+                // The date only; the time shows on hover
+                TextColumn::make('created_at')->label('Joined')->date()->dateTimeTooltip()->sortable(),
             ])
             ->filters([
                 SelectFilter::make('role')->options(UserRole::class),
@@ -91,9 +106,10 @@ class UsersTable
                         ]);
                     }),
             ])
+            // Icons only (the row itself opens the customer)
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
+                ViewAction::make()->iconButton(),
+                EditAction::make()->iconButton(),
             ]);
     }
 }
