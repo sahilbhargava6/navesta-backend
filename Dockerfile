@@ -33,13 +33,15 @@ COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
 
 COPY . .
-# Also links public/storage (blog images) here: at runtime the app user can't write to public/
+# Also writes into public/ here (the blog images link and Octane's FrankenPHP worker
+# script): at runtime the app user can't write to public/
 RUN set -eux; \
     composer dump-autoload --optimize --classmap-authoritative --no-dev; \
     php artisan package:discover --ansi; \
     php artisan filament:assets; \
     mkdir -p storage/app/private storage/app/public storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache; \
     ln -sfn /app/storage/app/public public/storage; \
+    cp vendor/laravel/octane/src/Commands/stubs/frankenphp-worker.php public/frankenphp-worker.php; \
     useradd --system --uid 1000 --home /app navesta; \
     chown -R navesta:navesta storage bootstrap/cache /data /config
 
