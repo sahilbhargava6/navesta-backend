@@ -26,7 +26,9 @@ php artisan route:cache
 php artisan view:cache
 
 # Public media (blog images) served from storage/app/public
-if [ ! -e public/storage ]; then
+# (the public/storage link is made in the image; a fresh volume needs the folder)
+mkdir -p storage/app/public
+if [ ! -L public/storage ]; then
     php artisan storage:link
 fi
 
