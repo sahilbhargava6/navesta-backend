@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\BtStatus;
 use App\Enums\InquiryStatus;
 use App\Enums\UserRole;
+use App\Filament\Pages\DatabaseBrowser;
 use App\Filament\Resources\BtApplications\Pages\ListBtApplications;
 use App\Filament\Resources\BtApplications\Pages\ViewBtApplication;
 use App\Filament\Resources\Inquiries\Pages\ListInquiries;
@@ -75,7 +76,7 @@ class AdminPanelTest extends TestCase
         $customer = $this->createUser();
         $this->application($customer);
 
-        foreach (['/admin', '/admin/users', "/admin/users/{$customer->id}", '/admin/lenders', '/admin/bt-applications', '/admin/posts', '/admin/posts/create', '/admin/inquiries'] as $url) {
+        foreach (['/admin', '/admin/users', "/admin/users/{$customer->id}", '/admin/lenders', '/admin/bt-applications', '/admin/posts', '/admin/posts/create', '/admin/inquiries', '/admin/database', '/admin/database?db=lenders'] as $url) {
             $this->actingAs($admin)->get($url)->assertOk();
         }
     }
@@ -186,5 +187,34 @@ class AdminPanelTest extends TestCase
         ])->assertCreated();
 
         $this->assertSame(UserRole::Customer, User::firstWhere('email', 'sneaky@example.com')->role);
+    }
+
+    public function test_database_page_shows_rows_decrypted_and_hides_secrets(): void
+    {
+        $this->actingAs($this->createAdmin());
+        Filament::setCurrentPanel('admin');
+        $customer = $this->createUser(['name' => 'Ravi Kumar', 'phone' => '+919811112222']);
+
+        Livewire::test(DatabaseBrowser::class)
+            ->assertSet('databaseTable', 'users')
+            ->assertSee('Ravi Kumar')
+            ->assertSee('+919811112222')               // stored encrypted, shown decrypted
+            ->assertDontSee($customer->password_hash)  // secrets are never shown
+            ->assertDontSee('JBSWY3DPEHPK3PXP')
+            ->set('tableSearch', 'ravi')
+            ->assertSee('Ravi Kumar')
+            ->assertDontSee('Admin User')
+            ->set('databaseTable', 'lenders')
+            ->assertSee('HDFC Bank')
+            ->assertDontSee('Ravi Kumar')
+            ->set('databaseTable', 'not_a_table')
+            ->assertNotSet('databaseTable', 'not_a_table');
+
+        $this->assertDatabaseHas('audit_logs', ['action' => 'database.viewed']);
+    }
+
+    public function test_customers_cannot_open_the_database_page(): void
+    {
+        $this->actingAs($this->createUser())->get('/admin/database')->assertForbidden();
     }
 }
