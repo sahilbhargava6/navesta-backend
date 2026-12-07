@@ -97,10 +97,11 @@ class UserController extends Controller
         $expiresIn = $otp->send($user, 'verify_phone');
         $this->audit->record('auth.phone.code_sent', $user);
 
-        return $this->ok([
+        return $this->ok(array_filter([
             'phoneHint' => OtpService::maskPhone((string) $user->phone),
             'expiresInSeconds' => $expiresIn,
-        ], 'Verification code sent');
+            'devCode' => $otp->testCode(),
+        ]), 'Verification code sent');
     }
 
     public function verifyPhone(Request $request, OtpService $otp): JsonResponse
@@ -171,10 +172,11 @@ class UserController extends Controller
         $expiresIn = $otp->send($user, 'delete_account');
         $this->audit->record('account.deletion_code_sent', $user);
 
-        return $this->ok([
+        return $this->ok(array_filter([
             'phoneHint' => OtpService::maskPhone((string) $user->phone),
             'expiresInSeconds' => $expiresIn,
-        ], 'Confirmation code sent');
+            'devCode' => $otp->testCode(),
+        ]), 'Confirmation code sent');
     }
 
     /**

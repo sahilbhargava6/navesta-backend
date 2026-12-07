@@ -115,6 +115,23 @@ class PhoneAuthTest extends TestCase
         $this->assertTrue(User::findByPhone('+91 98000 11111')->is($user));
     }
 
+    public function test_settings_codes_follow_the_same_test_mode(): void
+    {
+        $user = $this->createUser(['phone' => '+919800000077']);
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->actingAs($user);
+
+        // Production: never in the reply
+        $this->postJson('/api/v1/users/me/phone/send-code')->assertOk()->assertJsonMissingPath('data.devCode');
+
+        // Test server with OTP_SHOW_CODE: the code that was really stored
+        config(['navesta.otp.show_code_without_sms' => true]);
+        $code = $this->postJson('/api/v1/users/me/phone/send-code')->assertOk()->json('data.devCode');
+        $this->postJson('/api/v1/users/me/phone/verify', ['code' => $code])->assertOk();
+
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $this->postJson('/api/v1/users/me/delete-code')->assertOk()->json('data.devCode'));
+    }
+
     public function test_code_is_shown_on_test_servers_only_when_switched_on_and_no_sms_is_sent(): void
     {
         $this->app->detectEnvironment(fn () => 'production');

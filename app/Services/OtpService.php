@@ -15,7 +15,27 @@ use Illuminate\Support\Str;
  */
 class OtpService
 {
+    /** Code from the last send(), for testCode() */
+    private ?string $lastCode = null;
+
     public function __construct(private MessageGateway $gateway) {}
+
+    /**
+     * Whether codes are returned to the website instead of only by SMS: on
+     * developer machines, and on test servers with OTP_SHOW_CODE=true while no
+     * SMS provider is set up (MESSAGING_DRIVER=log). Never with real SMS.
+     */
+    public static function showsCodes(): bool
+    {
+        return app()->environment('local', 'testing')
+            || (config('navesta.otp.show_code_without_sms') && config('navesta.messaging.driver') === 'log');
+    }
+
+    /** The code just sent, when showsCodes() allows putting it in the reply. */
+    public function testCode(): ?string
+    {
+        return self::showsCodes() ? $this->lastCode : null;
+    }
 
     /**
      * @param  'verify_phone'|'login'|'delete_account'  $purpose
@@ -38,6 +58,7 @@ class OtpService
         $ttl = (int) config('navesta.otp.ttl_minutes') * 60;
 
         Cache::put($this->key($user, $purpose), ['hash' => $this->hash($code), 'attempts' => 0], $ttl);
+        $this->lastCode = $code;
 
         $this->gateway->send('sms', $user->phone, "{$code} is your Navesta verification code. It expires in ".($ttl / 60).' minutes. Never share it with anyone.');
 

@@ -126,12 +126,13 @@ class AuthController extends Controller
         $expiresIn = $this->otp->send($user, 'login');
         $this->audit->record('auth.login.otp_sent', $user, actor: $user);
 
-        return $this->ok([
+        return $this->ok(array_filter([
             'requiresOtp' => true,
             'challengeId' => $challengeId,
             'phoneHint' => OtpService::maskPhone((string) $user->phone),
             'expiresInSeconds' => $expiresIn,
-        ], 'Enter the code sent to your phone');
+            'devCode' => $this->otp->testCode(),
+        ]), 'Enter the code sent to your phone');
     }
 
     /**
@@ -284,8 +285,7 @@ class AuthController extends Controller
             'phone' => OtpService::maskPhone($phone),
             'expiresInSeconds' => $ttl * 60,
         ];
-        $showCode = config('navesta.otp.show_code_without_sms') && config('navesta.messaging.driver') === 'log';
-        if (app()->environment('local', 'testing') || $showCode) {
+        if (OtpService::showsCodes()) {
             $res['devCode'] = $code;
         }
 
