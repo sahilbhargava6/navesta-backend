@@ -37,6 +37,12 @@ return [
 
     'mailers' => [
 
+        // Brevo's HTTP API: works where SMTP ports are blocked (Render free tier)
+        'brevo' => [
+            'transport' => 'brevo',
+            'key' => env('BREVO_API_KEY'),
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

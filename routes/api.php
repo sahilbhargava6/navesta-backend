@@ -35,6 +35,8 @@ Route::prefix('auth')->controller(AuthController::class)->group(function () {
     Route::post('login/verify-otp', 'verifyLoginOtp')->middleware('throttle:otp-verify');
     Route::post('phone/send-otp', 'sendPhoneLoginOtp')->middleware('throttle:otp-send');
     Route::post('phone/verify-otp', 'verifyPhoneLoginOtp')->middleware('throttle:otp-verify');
+    Route::post('email/send-otp', 'sendEmailLoginOtp')->middleware('throttle:otp-send');
+    Route::post('email/verify-otp', 'verifyEmailLoginOtp')->middleware('throttle:otp-verify');
     Route::post('logout', 'logout')->middleware('auth:sanctum');
 });
 

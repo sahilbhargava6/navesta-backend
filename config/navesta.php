@@ -102,6 +102,10 @@ return [
         'length' => 6,
         'ttl_minutes' => 10,
         'max_attempts' => 5,
+        // TEST SERVERS ONLY: return the sign-in code to the website (which pre-fills it)
+        // because no SMS is sent. Anyone could then sign in to any phone-number account,
+        // so it only works while MESSAGING_DRIVER=log, and must stay off with real data.
+        'show_code_without_sms' => (bool) env('OTP_SHOW_CODE', false),
     ],
 
     /*

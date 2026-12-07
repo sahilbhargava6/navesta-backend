@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Contracts\MessageGateway;
 use App\Contracts\VirusScanner;
+use App\Mail\Transport\BrevoTransport;
 use App\Models\BtApplication;
 use App\Models\CreditCard;
 use App\Models\CreditScore;
@@ -28,6 +29,7 @@ use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -75,6 +77,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // MAIL_MAILER=brevo: email over Brevo's HTTPS API (SMTP ports blocked on some hosts)
+        Mail::extend('brevo', fn (array $config) => new BrevoTransport((string) ($config['key'] ?? '')));
+
         $tooMany = fn (string $message) => fn (Request $request, array $headers) => response()->json([
             'statusCode' => 429,
             'error' => 'Too Many Requests',

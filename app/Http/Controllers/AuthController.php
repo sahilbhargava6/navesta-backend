@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Contracts\MessageGateway;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
+use App\Mail\SignInCode;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\ConsentService;
@@ -16,8 +17,10 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Two ways to stay signed in:
@@ -95,19 +98,8 @@ class AuthController extends Controller
 
         RateLimiter::clear($lockKey);
 
-        // Second step by SMS for customers who switched it on
-        if ($user->two_factor_enabled && $user->hasVerifiedPhone()) {
-            $challengeId = Str::random(40);
-            Cache::put("login-challenge:{$challengeId}", ['user' => $user->id, 'attempts' => 0], now()->addMinutes((int) config('navesta.otp.ttl_minutes')));
-            $expiresIn = $this->otp->send($user, 'login');
-            $this->audit->record('auth.login.otp_sent', $user, actor: $user);
-
-            return $this->ok([
-                'requiresOtp' => true,
-                'challengeId' => $challengeId,
-                'phoneHint' => OtpService::maskPhone((string) $user->phone),
-                'expiresInSeconds' => $expiresIn,
-            ], 'Enter the code sent to your phone');
+        if ($secondStep = $this->smsSecondStep($user)) {
+            return $secondStep;
         }
 
         $this->footprint->capture($request, 'login', $user);
@@ -117,6 +109,116 @@ class AuthController extends Controller
             'token' => $this->startSession($request, $user),
             'user' => $this->profile($user),
         ], 'Logged in successfully');
+    }
+
+    /**
+     * Second step by SMS for customers who switched it on: the challenge to
+     * answer at login/verify-otp, or null when no second step is needed.
+     */
+    private function smsSecondStep(User $user): ?JsonResponse
+    {
+        if (! $user->two_factor_enabled || ! $user->hasVerifiedPhone()) {
+            return null;
+        }
+
+        $challengeId = Str::random(40);
+        Cache::put("login-challenge:{$challengeId}", ['user' => $user->id, 'attempts' => 0], now()->addMinutes((int) config('navesta.otp.ttl_minutes')));
+        $expiresIn = $this->otp->send($user, 'login');
+        $this->audit->record('auth.login.otp_sent', $user, actor: $user);
+
+        return $this->ok([
+            'requiresOtp' => true,
+            'challengeId' => $challengeId,
+            'phoneHint' => OtpService::maskPhone((string) $user->phone),
+            'expiresInSeconds' => $expiresIn,
+        ], 'Enter the code sent to your phone');
+    }
+
+    /**
+     * Sign-in code by email. The reply is the same whether or not an account
+     * uses the address, so this can't be used to find out who has an account.
+     */
+    public function sendEmailLoginOtp(Request $request): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
+        $email = strtolower(trim($data['email']));
+
+        // Placeholder addresses of phone-only accounts can't receive mail
+        $user = str_ends_with($email, User::PHONE_ONLY_EMAIL_DOMAIN) ? null : User::where('email', $email)->first();
+
+        $challengeId = Str::random(40);
+        $code = (string) random_int(100000, 999999);
+        $ttl = (int) config('navesta.otp.ttl_minutes', 5);
+        Cache::put("email-login:{$challengeId}", [
+            'user' => $user?->id,
+            'code_hash' => hash_hmac('sha256', $code, (string) config('app.key')),
+            'attempts' => 0,
+        ], now()->addMinutes($ttl));
+
+        if ($user) {
+            try {
+                Mail::to($user->email)->send(new SignInCode($code, $ttl, $user->name));
+            } catch (Throwable $e) {
+                report($e);
+                abort(503, "We couldn't send the email right now. Please sign in with your mobile number or password.");
+            }
+            $this->audit->record('auth.email.otp_sent', $user, actor: $user);
+        }
+
+        $res = [
+            'challengeId' => $challengeId,
+            'email' => $email,
+            'expiresInSeconds' => $ttl * 60,
+        ];
+        $showCode = config('navesta.otp.show_code_without_sms') && in_array(config('mail.default'), ['log', 'array'], true);
+        if (app()->environment('local', 'testing') || $showCode) {
+            $res['devCode'] = $code;
+        }
+
+        return $this->ok($res, "If a Navesta account uses {$email}, we've emailed it a sign-in code");
+    }
+
+    public function verifyEmailLoginOtp(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'challengeId' => ['required', 'string', 'size:40'],
+            'code' => ['required', 'string', 'digits:6'],
+        ]);
+
+        $key = "email-login:{$data['challengeId']}";
+        $cached = Cache::get($key);
+        if (! is_array($cached)) {
+            abort(401, 'This code has expired. Please request a new one.');
+        }
+
+        if (! hash_equals($cached['code_hash'], hash_hmac('sha256', $data['code'], (string) config('app.key')))) {
+            $cached['attempts']++;
+            if ($cached['attempts'] >= (int) config('navesta.otp.max_attempts', 5)) {
+                Cache::forget($key);
+                abort(401, 'Too many incorrect codes. Please request a new one.');
+            }
+            Cache::put($key, $cached, now()->addMinutes((int) config('navesta.otp.ttl_minutes', 5)));
+            abort(401, 'Incorrect code. Please check the email and try again.');
+        }
+
+        Cache::forget($key);
+        // Only reachable without an account when the code was shown on screen (test servers)
+        $user = $cached['user'] ? User::find($cached['user']) : null;
+        if (! $user) {
+            abort(404, 'No Navesta account uses this email yet. Create a free account to continue.');
+        }
+
+        if ($secondStep = $this->smsSecondStep($user)) {
+            return $secondStep;
+        }
+
+        $this->footprint->capture($request, 'email_otp_login', $user);
+        $this->audit->record('auth.email.login_succeeded', $user, actor: $user);
+
+        return $this->ok([
+            'token' => $this->startSession($request, $user),
+            'user' => $this->profile($user),
+        ], 'Signed in successfully');
     }
 
     public function verifyLoginOtp(Request $request): JsonResponse
@@ -182,7 +284,8 @@ class AuthController extends Controller
             'phone' => OtpService::maskPhone($phone),
             'expiresInSeconds' => $ttl * 60,
         ];
-        if (app()->environment('local', 'testing')) {
+        $showCode = config('navesta.otp.show_code_without_sms') && config('navesta.messaging.driver') === 'log';
+        if (app()->environment('local', 'testing') || $showCode) {
             $res['devCode'] = $code;
         }
 

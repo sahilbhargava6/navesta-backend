@@ -114,4 +114,20 @@ class PhoneAuthTest extends TestCase
         $this->assertNull(User::findByPhone('9812345678'));
         $this->assertTrue(User::findByPhone('+91 98000 11111')->is($user));
     }
+
+    public function test_code_is_shown_on_test_servers_only_when_switched_on_and_no_sms_is_sent(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        $send = fn () => $this->postJson('/api/v1/auth/phone/send-otp', ['phone' => '9876543210'])->assertOk()->json('data');
+
+        $this->assertArrayNotHasKey('devCode', $send());
+
+        config(['navesta.otp.show_code_without_sms' => true]);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $send()['devCode']);
+
+        // Real SMS switched on: never shown, even with the setting on
+        config(['navesta.messaging.driver' => 'twilio']);
+        $this->mock(MessageGateway::class)->shouldReceive('send')->andReturn('sms-1');
+        $this->assertArrayNotHasKey('devCode', $send());
+    }
 }
