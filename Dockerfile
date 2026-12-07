@@ -18,7 +18,14 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends postgresql-client-17; \
     apt-get purge -y --auto-remove gnupg; \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/*; \
+    # The base image gives frankenphp a file capability (bind ports 80/443 without root).
+    # Hosts that run containers with no-new-privileges (e.g. Render) refuse to execute
+    # such binaries: "Operation not permitted". We listen on 8000/$PORT, so drop it;
+    # a plain copy doesn't carry the capability over.
+    cp /usr/local/bin/frankenphp /tmp/frankenphp; \
+    mv -f /tmp/frankenphp /usr/local/bin/frankenphp; \
+    chmod 755 /usr/local/bin/frankenphp
 
 # PHP: production defaults, plus upload limits for statements (10 MB) and OPcache
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
